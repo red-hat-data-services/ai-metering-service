@@ -1,0 +1,32 @@
+ARG BUILDPLATFORM
+ARG TARGETPLATFORM
+
+FROM --platform=$BUILDPLATFORM registry.access.redhat.com/ubi9/go-toolset:1.26@sha256:0e3894cea4fc077084245e8aa2befc8a7d91a4f60fbf850f0b5b555cbe62ee26 AS builder
+ARG CGO_ENABLED=1
+ARG GOEXPERIMENT=strictfipsruntime
+ARG TARGETOS
+ARG TARGETARCH
+USER root
+WORKDIR /workspace
+
+COPY go.mod go.sum ./
+RUN go mod download
+
+COPY . .
+RUN CGO_ENABLED=${CGO_ENABLED} GOEXPERIMENT=${GOEXPERIMENT} GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -a -trimpath -ldflags="-s -w" -o metering-service ./cmd/metering-service
+
+FROM --platform=$TARGETPLATFORM registry.access.redhat.com/ubi9/ubi-minimal@sha256:ecb40c7bdfa5b0bb71e978c98c7cf56ce38edf1f8fb3561078acbc4b13698c07
+WORKDIR /
+COPY --from=builder /workspace/metering-service /metering-service
+
+LABEL name="rhoai/odh-ai-metering-service-rhel9" \
+      com.redhat.component="odh-ai-metering-service-rhel9" \
+      summary="AI usage metering and budget enforcement" \
+      description="AI Metering Service prices AI Gateway usage events, tracks budgets and balances, and computes admission decisions for budget enforcement." \
+      maintainer="Red Hat, Inc." \
+      io.k8s.display-name="AI Metering Service" \
+      io.k8s.description="AI usage metering and budget enforcement"
+
+EXPOSE 8080
+USER 1001
+ENTRYPOINT ["/metering-service"]
